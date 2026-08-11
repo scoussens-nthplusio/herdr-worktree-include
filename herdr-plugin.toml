@@ -1,0 +1,14 @@
+id = "scoussens.worktree-include"
+name = "Worktree Include"
+version = "0.1.0"
+min_herdr_version = "0.8.0"
+description = "Copy gitignored files such as .env into new Herdr worktrees, using the repository's .worktreeinclude — the same file and the same rules Claude Code uses."
+platforms = ["linux", "macos"]
+
+# Fires once, right after `herdr worktree create` (or the UI's new-worktree
+# action) has finished creating the checkout. The hook receives the repository
+# root and the new worktree path in HERDR_PLUGIN_CONTEXT_JSON, so it needs no
+# call back into the CLI to find out what was just created.
+[[events]]
+on = "worktree.created"
+command = ["bash", "seed-worktree.sh"]

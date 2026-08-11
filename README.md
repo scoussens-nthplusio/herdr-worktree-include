@@ -1,0 +1,124 @@
+# Worktree Include
+
+A [Herdr](https://herdr.dev) plugin that copies gitignored files — `.env` and friends — into new worktrees, following the repository's `.worktreeinclude`.
+
+It reads the same file, with the same rules, that [Claude Code](https://code.claude.com/docs/en/worktrees#copy-gitignored-files-into-worktrees) already uses. One list per repository, honoured by both.
+
+## The problem
+
+A worktree is a fresh checkout, so anything git never tracked stays behind. Usually that is exactly what you want. Then it isn't: the new worktree has no `.env`, and how that fails depends entirely on how the app reads it.
+
+The failure that prompted this plugin was a Vite app whose env module throws at import time when a required variable is missing. The result was a blank page with an empty console — no error, no clue, because the throw happened before anything rendered. The fix was one file that git had deliberately not copied.
+
+Claude Code solves this with `.worktreeinclude`. Herdr has no equivalent: `[worktrees]` in `config.toml` exposes only `directory`, and `worktree create` takes no copy flags. This plugin fills that gap rather than inventing a second mechanism.
+
+## Install
+
+```bash
+herdr plugin install scoussens-nthplusio/herdr-worktree-include
+```
+
+Then add a `.worktreeinclude` to the root of any repository you make worktrees from:
+
+```gitignore
+.env
+.env.local
+config/secrets.json
+```
+
+That is the whole setup. The next worktree Herdr creates gets those files.
+
+## The rule
+
+`.worktreeinclude` uses `.gitignore` syntax, and a file is copied only if it
+
+1. **matches a pattern** in `.worktreeinclude`, **and**
+2. **is gitignored** in the source repository.
+
+The second condition is the important one. Tracked files come from git itself, so copying one on top would shadow the checkout — listing `README.md` does nothing, by design.
+
+Because the syntax is gitignore's, so is everything else about it. Negation works:
+
+```gitignore
+*.env
+!.env.production     # never leaves the main checkout
+```
+
+So do directory patterns, anchoring, and character classes. This is not an approximation of gitignore matching — see [How it works](#how-it-works).
+
+## What it does not do
+
+- **Overwrite.** A file already present in the worktree is left alone, so re-running is safe and a worktree-local `.env` survives.
+- **Copy wholly-ignored directories you did not ask for.** `node_modules/` and build output are skipped unless a pattern names them. A directory is copied only when it matches, and then with its contents.
+- **Write to the source.** The main checkout is read-only here, and seeding a repo root onto itself is refused outright.
+- **Break worktree creation.** The worktree exists and is usable before this runs. Every failure path exits `0` and writes to the log; the worst case is a missing file, not a failed worktree.
+
+## How it works
+
+Herdr emits `worktree.created` with a `HERDR_PLUGIN_CONTEXT_JSON` that already contains both ends of the copy:
+
+```json
+{
+  "worktree": {
+    "repo_root": "/home/you/Source/project",
+    "checkout_path": "/home/you/.herdr/worktrees/project/feature-x",
+    "is_linked_worktree": true,
+    "repo_name": "project",
+    "repo_key": "/home/you/Source/project/.git"
+  }
+}
+```
+
+`repo_root` is the source, `checkout_path` is the destination. No call back into the CLI is needed.
+
+Two details are worth knowing if you write something similar:
+
+**Candidates are enumerated with `--directory`.**
+
+```bash
+git ls-files --others --ignored --exclude-standard --directory -z
+```
+
+This collapses a wholly-ignored directory into a single entry. On the repository this was built for, that is the difference between considering 15 paths and walking a `node_modules` plus a multi-gigabyte data archive. Individually-ignored files such as `apps/web/.env` are still listed one by one, so the collapse costs nothing for the cases that matter.
+
+**Matching is delegated to git.** Rather than reimplement gitignore semantics, the plugin creates a throwaway repository with `.worktreeinclude` installed as its `.gitignore` and asks `git check-ignore` whether each candidate matches. Negation, directory patterns and anchoring then work because they are git's, not a reimplementation's.
+
+That scratch repo pins `core.excludesFile=/dev/null`. Without it, a developer's **global** gitignore would silently widen the selection — a global rule ignoring `.env` would make `.env` "match" a `.worktreeinclude` that never mentioned it.
+
+## Requirements
+
+- Herdr 0.8.0 or later (for the `worktree.created` event and its context)
+- `git`
+- `jq` **or** `python3`, for reading the event JSON
+- Linux or macOS. The script is written for bash 3.2, so a stock macOS shell works.
+
+## Logs
+
+```bash
+tail -f "$(herdr plugin config-dir scoussens.worktree-include)/../../../state/herdr/plugins/scoussens.worktree-include/seed.log"
+```
+
+or more simply, since the path is stable:
+
+```
+~/.local/state/herdr/plugins/scoussens.worktree-include/seed.log   # Linux
+~/Library/Application Support/herdr/...                            # macOS
+```
+
+Each run records what it copied, what was already present, and what failed.
+
+## Scope
+
+This covers worktrees **Herdr** creates. Claude Code handles its own — `--worktree`, `EnterWorktree`, `isolation: worktree` subagents, and desktop parallel sessions — natively from the same file. Worktrees you create by hand with `git worktree add` are not covered by either; run the script directly if you want them seeded.
+
+## Tests
+
+```bash
+./test.sh
+```
+
+Fifteen assertions covering the both-conditions rule, negation, directory patterns, the no-overwrite guarantee, idempotency, and the refusal to write to the source. They drive the hook by handing it the context Herdr would, so Herdr does not need to be running.
+
+## Licence
+
+MIT
