@@ -94,18 +94,52 @@ That scratch repo pins `core.excludesFile=/dev/null`. Without it, a developer's 
 
 ## Logs
 
+Every run appends to `seed.log` in the plugin's state directory — the path Herdr passes as `HERDR_PLUGIN_STATE_DIR`. On Linux that is:
+
 ```bash
-tail -f "$(herdr plugin config-dir scoussens.worktree-include)/../../../state/herdr/plugins/scoussens.worktree-include/seed.log"
+tail -f ~/.local/state/herdr/plugins/scoussens.worktree-include/seed.log
 ```
 
-or more simply, since the path is stable:
+On macOS the same `plugins/<id>/seed.log` tail sits under Herdr's own state directory. Note this is **not** the same tree as `herdr plugin config-dir`, which points at `~/.config/herdr/plugins/config/…`.
+
+A run looks like this:
 
 ```
-~/.local/state/herdr/plugins/scoussens.worktree-include/seed.log   # Linux
-~/Library/Application Support/herdr/...                            # macOS
+2026-08-11T20:15:26Z  copied apps/web/.env
+2026-08-11T20:15:26Z  seeded /home/you/.herdr/worktrees/project/feature-x from /home/you/Source/project — 1 copied, 0 already present, 0 failed
 ```
 
-Each run records what it copied, what was already present, and what failed.
+Every exit path writes a line, including the ones that do nothing, so an empty log means the hook never ran rather than that it ran and found nothing.
+
+## Troubleshooting
+
+**A file did not get copied.** Work through the two conditions in order.
+
+Is it actually gitignored in the source repo? A tracked file is never copied, by design:
+
+```bash
+git -C /path/to/repo check-ignore -v the/file    # no output = not ignored, so not a candidate
+```
+
+No output means the file is not ignored — either git tracks it, or nothing in your `.gitignore` covers it. Either way the plugin will not touch it.
+
+Does it match a pattern? Ask git the same way the plugin does — a throwaway repo holding your `.worktreeinclude` as its `.gitignore`:
+
+```bash
+tmp=$(mktemp -d) && git -C "$tmp" init -q
+cp /path/to/repo/.worktreeinclude "$tmp/.gitignore"
+echo "the/file" | git -C "$tmp" -c core.excludesFile=/dev/null check-ignore --stdin --no-index
+```
+
+Output means it matches; no output means it does not.
+
+**Nothing was copied at all.** Check the log. If it is empty, the hook never fired — confirm the plugin is installed and enabled with `herdr plugin list`, and that the worktree was created by Herdr rather than by `git worktree add` or Claude Code.
+
+**The log says `need jq or python3`.** Install either one; the hook reads its event context as JSON and will not guess at it with string manipulation.
+
+**A wholly-ignored directory was skipped.** That is deliberate — `node_modules/` and build output stay behind unless a pattern names the directory explicitly. Add `bulk/` (with the trailing slash) to copy one.
+
+**The file in the worktree is stale.** Nothing is ever overwritten. Delete it in the worktree and create the worktree again, or copy it across by hand.
 
 ## Scope
 
