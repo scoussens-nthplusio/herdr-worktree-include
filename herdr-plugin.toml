@@ -1,6 +1,6 @@
 id = "scoussens.worktree-include"
 name = "Worktree Include"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.8.0"
 description = "Copy gitignored files such as .env into new Herdr worktrees, using the repository's .worktreeinclude — the same file and the same rules Claude Code uses."
 platforms = ["linux", "macos"]
@@ -12,3 +12,14 @@ platforms = ["linux", "macos"]
 [[events]]
 on = "worktree.created"
 command = ["bash", "seed-worktree.sh"]
+
+# The log lives in HERDR_PLUGIN_STATE_DIR, which no CLI command prints, so
+# documenting its path meant naming one per platform. Herdr hands the state
+# directory to anything it runs, so the viewer resolves it instead.
+[[panes]]
+id = "log"
+title = "Seeding log"
+placement = "popup"
+width = "80%"
+height = "60%"
+command = ["bash", "show-log.sh"]

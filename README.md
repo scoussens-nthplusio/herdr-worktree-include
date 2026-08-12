@@ -94,13 +94,21 @@ That scratch repo pins `core.excludesFile=/dev/null`. Without it, a developer's 
 
 ## Logs
 
-Every run appends to `seed.log` in the plugin's state directory — the path Herdr passes as `HERDR_PLUGIN_STATE_DIR`. On Linux that is:
+The plugin ships a viewer, because the log's location is otherwise undiscoverable — it lives in `HERDR_PLUGIN_STATE_DIR`, which no CLI command prints, and which is **not** the tree `herdr plugin config-dir` returns.
+
+Open it from Herdr's plugin menu as **Seeding log**, or:
+
+```bash
+herdr plugin pane open --plugin scoussens.worktree-include --entrypoint log
+```
+
+It prints the resolved path, tails the log, and follows it — so leaving it open shows each worktree being seeded as it happens. Herdr hands the state directory to anything it runs, so this is correct on every platform without the README having to name a path per operating system.
+
+If you would rather tail it yourself, on Linux it is:
 
 ```bash
 tail -f ~/.local/state/herdr/plugins/scoussens.worktree-include/seed.log
 ```
-
-On macOS the same `plugins/<id>/seed.log` tail sits under Herdr's own state directory. Note this is **not** the same tree as `herdr plugin config-dir`, which points at `~/.config/herdr/plugins/config/…`.
 
 A run looks like this:
 
@@ -133,7 +141,7 @@ echo "the/file" | git -C "$tmp" -c core.excludesFile=/dev/null check-ignore --st
 
 Output means it matches; no output means it does not.
 
-**Nothing was copied at all.** Check the log. If it is empty, the hook never fired — confirm the plugin is installed and enabled with `herdr plugin list`, and that the worktree was created by Herdr rather than by `git worktree add` or Claude Code.
+**Nothing was copied at all.** Open the **Seeding log** and look. If it is empty, the hook never fired — confirm the plugin is installed and enabled with `herdr plugin list`, and that the worktree was created by Herdr rather than by `git worktree add` or Claude Code. Every run writes a line even when it copies nothing, so an empty log distinguishes "never ran" from "ran and found nothing".
 
 **The log says `need jq or python3`.** Install either one; the hook reads its event context as JSON and will not guess at it with string manipulation.
 
