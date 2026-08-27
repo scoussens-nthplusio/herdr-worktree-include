@@ -54,6 +54,20 @@ run_hook() {
 		bash "$SCRIPT"
 }
 
+# The same script is also a [[actions]] entrypoint. Herdr builds an action's context
+# through a different code path than an event's, but both fill .worktree from the
+# same workspace record, so the block the script reads is identical — the action
+# context just carries extra keys alongside it. Passing those extra keys is the point
+# of this driver: it proves the script ignores what it does not know about.
+run_action() {
+	linked="${1:-true}"
+	target="$WT"
+	[ "$linked" = "true" ] || target="$REPO"
+	HERDR_PLUGIN_CONTEXT_JSON="{\"invocation_source\":\"keybinding\",\"plugin_id\":\"scoussens.worktree-include\",\"action_id\":\"seed\",\"workspace_id\":\"ws-1\",\"workspace_cwd\":\"$target\",\"worktree\":{\"repo_root\":\"$REPO\",\"checkout_path\":\"$target\",\"is_linked_worktree\":$linked,\"repo_name\":\"repo\",\"repo_key\":\"$REPO/.git\"}}" \
+	HERDR_PLUGIN_STATE_DIR="$ROOT/state" \
+		bash "$SCRIPT"
+}
+
 # ---------------------------------------------------------------------------
 echo "gitignored files matching a pattern are copied; tracked files never are"
 setup
@@ -150,6 +164,38 @@ printf '.env\n' >"$REPO/.worktreeinclude"
 HERDR_PLUGIN_CONTEXT_JSON="{\"worktree\":{\"repo_root\":\"$REPO\",\"checkout_path\":\"$REPO\",\"is_linked_worktree\":true,\"repo_name\":\"repo\",\"repo_key\":\"$REPO/.git\"}}" \
 HERDR_PLUGIN_STATE_DIR="$ROOT/state" bash "$SCRIPT"
 contents ".env" "$REPO" "REAL_SECRET=1" "refused to seed a repo root onto itself"
+teardown
+
+# ---------------------------------------------------------------------------
+echo
+echo "the action entrypoint seeds, and stays safe when fired again"
+setup
+printf '.env\n' >"$REPO/.worktreeinclude"
+run_action
+present ".env" "$WT" "an action-shaped context seeds the worktree"
+# An action is user-triggered, so it can be fired any number of times on a worktree
+# that is already seeded. That makes the no-overwrite rule load-bearing here in a way
+# it is not for the once-per-worktree event.
+printf 'EDITED=1\n' >"$WT/.env"
+run_action
+contents ".env" "$WT" "EDITED=1" "firing the action again leaves the copy alone"
+teardown
+
+# ---------------------------------------------------------------------------
+echo
+echo "the action is a harmless no-op outside a linked worktree"
+setup
+printf '.env\n' >"$REPO/.worktreeinclude"
+# Nothing stops a user pressing the bound key in the repo's own workspace. The
+# is_linked_worktree guard has to turn that into a logged no-op rather than a copy of
+# the main checkout's .env onto itself.
+run_action false
+contents ".env" "$REPO" "REAL_SECRET=1" "source .env untouched when fired outside a worktree"
+if [ "$(grep -c 'not a linked worktree' "$ROOT/state/seed.log" 2>/dev/null)" -ge 1 ]; then
+	ok "the refusal is logged rather than silent"
+else
+	bad "the refusal is logged rather than silent"
+fi
 teardown
 
 # ---------------------------------------------------------------------------

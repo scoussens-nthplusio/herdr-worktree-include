@@ -53,6 +53,30 @@ So do directory patterns, anchoring, and character classes. This is not an appro
 - **Write to the source.** The main checkout is read-only here, and seeding a repo root onto itself is refused outright.
 - **Break worktree creation.** The worktree exists and is usable before this runs. Every failure path exits `0` and writes to the log; the worst case is a missing file, not a failed worktree.
 
+## Seeding on demand
+
+Some worktrees never fire the event — see [Scope](#scope). For those, the same seeding runs as an action:
+
+```bash
+herdr plugin action invoke scoussens.worktree-include.seed
+```
+
+Firing it repeatedly is safe. Nothing is overwritten, so a second run reports every file as already present and changes nothing; running it in a workspace that is not a linked worktree is a logged no-op rather than an error.
+
+**Herdr has no menu or palette listing plugin actions**, so an action nobody has bound is an action nobody can reach from the UI. To trigger it with a key, add to your own `config.toml`:
+
+```toml
+[[keys.command]]
+key = "prefix+shift+s"
+type = "plugin_action"
+command = "scoussens.worktree-include.seed"
+description = "seed worktree from .worktreeinclude"
+```
+
+That `description` is what the keybind help panel shows under `prefix+?` in place of the default `custom command` label, and is the one place the action becomes visible in the running UI.
+
+`prefix+shift+s` is free in Herdr's default keymap and sits with the other worktree- and workspace-scoped bindings — `prefix+shift+g` creates a worktree, `prefix+shift+n` a workspace. Plain `prefix+s` is Settings, so it is not available. If you have customised your keymap, check the key is still free: `herdr --default-config` lists every default binding, and `prefix+?` shows what is active in your session.
+
 ## How it works
 
 Herdr emits `worktree.created` with a `HERDR_PLUGIN_CONTEXT_JSON` that already contains both ends of the copy:
@@ -96,7 +120,7 @@ That scratch repo pins `core.excludesFile=/dev/null`. Without it, a developer's 
 
 The plugin ships a viewer, because the log's location is otherwise undiscoverable — it lives in `HERDR_PLUGIN_STATE_DIR`, which no CLI command prints, and which is **not** the tree `herdr plugin config-dir` returns.
 
-Open it from Herdr's plugin menu as **Seeding log**, or:
+Open it with:
 
 ```bash
 herdr plugin pane open --plugin scoussens.worktree-include --entrypoint log
@@ -141,7 +165,7 @@ echo "the/file" | git -C "$tmp" -c core.excludesFile=/dev/null check-ignore --st
 
 Output means it matches; no output means it does not.
 
-**Nothing was copied at all.** Open the **Seeding log** and look. If it is empty, the hook never fired — confirm the plugin is installed and enabled with `herdr plugin list`, and that the worktree was created by Herdr rather than by `git worktree add` or Claude Code. Every run writes a line even when it copies nothing, so an empty log distinguishes "never ran" from "ran and found nothing".
+**Nothing was copied at all.** Open the **Seeding log** and look. If it is empty, the hook never fired — confirm the plugin is installed and enabled with `herdr plugin list`, and that the worktree was created by Herdr rather than by `git worktree add`, worktrunk, or Claude Code. Every run writes a line even when it copies nothing, so an empty log distinguishes "never ran" from "ran and found nothing". Whatever the cause, [seeding on demand](#seeding-on-demand) fixes the worktree you are standing in.
 
 **The log says `need jq or python3`.** Install either one; the hook reads its event context as JSON and will not guess at it with string manipulation.
 
@@ -151,7 +175,11 @@ Output means it matches; no output means it does not.
 
 ## Scope
 
-This covers worktrees **Herdr** creates. Claude Code handles its own — `--worktree`, `EnterWorktree`, `isolation: worktree` subagents, and desktop parallel sessions — natively from the same file. Worktrees you create by hand with `git worktree add` are not covered by either; run the script directly if you want them seeded.
+The event hook covers worktrees **Herdr itself** creates. Claude Code handles its own — `--worktree`, `EnterWorktree`, `isolation: worktree` subagents, and desktop parallel sessions — natively from the same file.
+
+Nothing else fires it. A worktree made by hand with `git worktree add` emits no Herdr event at all, and one made by another plugin usually emits the wrong one: [worktrunk](https://github.com/devashish2203/herdr-worktrunk) lets `wt` create the checkout and then registers it with `herdr worktree open`, which emits `worktree.opened` rather than `worktree.created`.
+
+Subscribing to `worktree.opened` as well would close that gap automatically, and was rejected deliberately. That event fires on every open, not only the first — it carries an `already_open` flag, but Herdr discards it before building the hook's context, so the hook cannot tell a new worktree from a return visit. Seeding would then re-run a full `git ls-files --others --ignored` sweep and a scratch `git init` every time you switched worktrees, to do nothing on all but the first. [Seeding on demand](#seeding-on-demand) covers the same ground at a moment you chose.
 
 ## Tests
 
@@ -159,7 +187,7 @@ This covers worktrees **Herdr** creates. Claude Code handles its own — `--work
 ./test.sh
 ```
 
-Fifteen assertions covering the both-conditions rule, negation, directory patterns, the no-overwrite guarantee, idempotency, and the refusal to write to the source. They drive the hook by handing it the context Herdr would, so Herdr does not need to be running.
+Nineteen assertions covering the both-conditions rule, negation, directory patterns, the no-overwrite guarantee, idempotency, the refusal to write to the source, and both behaviours the on-demand action depends on. They drive the hook by handing it the context Herdr would, so Herdr does not need to be running.
 
 ## Licence
 

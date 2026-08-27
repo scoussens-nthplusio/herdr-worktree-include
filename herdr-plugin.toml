@@ -1,6 +1,6 @@
 id = "scoussens.worktree-include"
 name = "Worktree Include"
-version = "0.2.0"
+version = "0.3.0"
 min_herdr_version = "0.8.0"
 description = "Copy gitignored files such as .env into new Herdr worktrees, using the repository's .worktreeinclude — the same file and the same rules Claude Code uses."
 platforms = ["linux", "macos"]
@@ -11,6 +11,26 @@ platforms = ["linux", "macos"]
 # call back into the CLI to find out what was just created.
 [[events]]
 on = "worktree.created"
+command = ["bash", "seed-worktree.sh"]
+
+# Seeding normally needs no user involvement — the event hook above does it. This
+# action covers the worktrees that hook cannot see: one made by `git worktree add`,
+# one created by another plugin (worktrunk registers an existing checkout through
+# `herdr worktree open`, which emits worktree.opened, not worktree.created), and any
+# worktree that predates this plugin.
+#
+# The script is unchanged. An action invoked in a workspace receives the same
+# .worktree block the event hook does, so every guard still applies: a run outside a
+# linked worktree is a logged no-op, nothing is overwritten, and the source is never
+# written to. That is what makes an action the user can fire repeatedly safe.
+#
+# Herdr has no menu or palette listing actions, so this is unreachable until the user
+# binds a key to it. The README carries the snippet.
+[[actions]]
+id = "seed"
+title = "Seed this worktree from .worktreeinclude"
+description = "Copy the gitignored files named in .worktreeinclude into this worktree"
+contexts = ["workspace"]
 command = ["bash", "seed-worktree.sh"]
 
 # The log lives in HERDR_PLUGIN_STATE_DIR, which no CLI command prints, so
